@@ -1,0 +1,18 @@
+[package]
+name = "nan-default"
+description = "Derive macro for defaulting structs with floats to NAN"
+version = "0.0.1"
+edition = "2021"
+authors = ["Michael Fairman <mfairman@tegimeki.com>"]
+license = "MIT"
+repository = "https://gitlab.com/mfairman/nan-default"
+readme = "README.md"
+keywords = ["default", "float", "nan", "no-std"]
+
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", --features = [ "full", "extra-traits" ] }
