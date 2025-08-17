@@ -2,11 +2,19 @@
 //!
 //! A macro which lets you create structs whose floating-point members
 //! (f32, f64) are initialized as `NAN` rather than `0.0` by default.
-//! That is all.
+//! Struct members which are not floats get `Default::default()`
+//! assignments, and partial defaulting via `..Default::default()` is
+//! also supported.
 //!
-//! This can be convenient when using this special state of a floating
-//! point number to designate it as invalid or uninitialized, rather
-//! than wrapping it in an `Option`.
+//! This can be convenient when using the special NAN state of a
+//! floating point number to designate it as invalid or uninitialized,
+//! rather than wrapping it in an `Option` which takes some extra
+//! space — especially if you have many of them.  Of course, any
+//! operations on such variables need to check for this state just as
+//! they would need to check for the `Some` variant of an `Option`
+//! (albeit without idiomatic if-let statements, mapping, and so on).
+//! Depending on the application, `is_nan()` or `!is_finite()` may be
+//! appropriate functions to perform the check.
 //!
 //! # Example
 //! ```
@@ -15,50 +23,54 @@
 //! #[derive(NanDefault)]
 //! struct Data {
 //!     a: f32,
-//!     b: f64,
+//!     b: [f64; 10],
 //!     c: i32,
 //! }
 //!
 //! fn basic() {
 //!     let data = Data::default();
 //!     assert!(data.a.is_nan());
-//!     assert!(data.b.is_nan());
+//!     assert!(data.b[9].is_nan());
 //!     assert_eq!(data.c, 0);
 //! }
 //! ```
 //!
-//! # TODO:
-//! * Support arrays of floats
-//! * Possibly support struct-in-enums or other interesting types
 
 use proc_macro2::TokenStream;
 use quote::{quote, ToTokens};
-use syn::{parse::Error, parse_macro_input, DeriveInput};
+use syn::{parse::Error, parse_macro_input, DeriveInput, Type};
 
 fn get_defaults(body: &syn::Fields) -> Result<TokenStream, Error> {
     match body {
-        syn::Fields::Named(ref fields) => {
+        syn::Fields::Named(fields) => {
             let defaults = fields
                 .named
                 .iter()
                 .map(|field| {
-                    // TODO: find better way to get the type info
-                    let ee = field
-                        .ty
-                        .to_token_stream()
-                        .into_iter()
-                        .map(|e| e.to_string())
-                        .filter(|e| e == "f32" || e == "f64")
-                        .collect::<Vec<_>>();
+                    let (ty, len) = match &field.ty {
+                        Type::Path(v) => (v, None),
+                        Type::Array(a) => match *a.elem {
+                            Type::Path(ref v) => {
+                                (v, Some(a.len.to_token_stream()))
+                            }
+                            _ => unimplemented!(),
+                        },
+                        _ => unimplemented!(),
+                    };
 
                     let name = field.ident.as_ref().unwrap().to_string();
-                    if !ee.is_empty() {
-                        let ty = ee[0].as_str();
-                        Ok(format!("{name} : {ty}::NAN")
-                            .parse::<TokenStream>()?)
-                    } else {
-                        Ok(format!("{name} : Default::default()")
-                            .parse::<TokenStream>()?)
+                    let ty = &ty.path.segments[0].ident.to_string();
+                    match ty.as_str() {
+                        "f32" | "f64" => Ok(match len {
+                            None => format!("{name} : {ty}::NAN"),
+                            Some(len) => {
+                                format!("{name} : [{ty}::NAN; {}]", len)
+                            }
+                        }
+                        .parse::<TokenStream>()?),
+
+                        _ => Ok(format!("{name} : Default::default()")
+                            .parse::<TokenStream>()?),
                     }
                 })
                 .collect::<Result<Vec<_>, Error>>()?;
